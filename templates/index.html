@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YT StreamCutter Pro - Premiere Pro Friendly YouTube Clipper</title>
+    <!-- Google Fonts: Inter & Outfit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <!-- Socket.IO Client -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <!-- YouTube IFrame Player API -->
+    <script src="https://www.youtube.com/iframe_api"></script>
+</head>
+<body>
+    <div class="app-background"></div>
+
+    <!-- Header Navigation -->
+    <header class="app-header">
+        <div class="logo-container">
+            <div class="logo-icon">
+                <i class="fa-solid fa-scissors"></i>
+            </div>
+            <div class="logo-text">
+                <h1>StreamCutter <span class="badge-pro">PRO</span></h1>
+                <p>YouTube Livestream & VOD Precision Downloader (Premiere Pro Ready)</p>
+            </div>
+        </div>
+        <div class="header-status">
+            <span class="status-indicator online"></span>
+            <span class="status-text">H.264 Encoder Active</span>
+        </div>
+    </header>
+
+    <main class="main-container">
+        <!-- URL Input Section -->
+        <section class="card url-card">
+            <div class="card-header">
+                <h2><i class="fa-brands fa-youtube icon-yt"></i> Enter YouTube Stream or Video URL</h2>
+            </div>
+            <form id="url-form" class="url-form">
+                <div class="input-group">
+                    <i class="fa-solid fa-link input-icon"></i>
+                    <input type="text" id="yt-url" placeholder="Paste YouTube link (e.g. https://www.youtube.com/watch?v=... or livestream)" required autocomplete="off">
+                    <button type="button" id="btn-paste" class="btn-secondary" title="Paste from Clipboard">
+                        <i class="fa-solid fa-paste"></i>
+                    </button>
+                    <button type="submit" id="btn-fetch" class="btn-primary">
+                        <span class="btn-text">Inspect & Load</span>
+                        <i class="fa-solid fa-arrow-right"></i>
+                        <div class="spinner hidden" id="spinner-fetch"></div>
+                    </button>
+                </div>
+            </form>
+            <div id="url-error" class="error-banner hidden">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span id="url-error-msg">Failed to load video info. Please verify the URL.</span>
+            </div>
+        </section>
+
+        <!-- Main Clipper Workspace (Hidden until URL loaded) -->
+        <section id="workspace" class="workspace grid-layout hidden">
+            <!-- Left Panel: Video Player & Timeline Clipper -->
+            <div class="workspace-left">
+                <div class="card player-card">
+                    <div class="video-container">
+                        <div id="player-placeholder" class="player-placeholder">
+                            <i class="fa-solid fa-play-circle"></i>
+                            <p>Video player will load here</p>
+                        </div>
+                        <div id="yt-player-container" class="hidden">
+                            <div id="yt-player"></div>
+                        </div>
+                    </div>
+
+                    <!-- Player Controller Bar -->
+                    <div class="player-controls">
+                        <div class="time-display">
+                            <span id="current-time">00:00:00</span> / <span id="total-duration">00:00:00</span>
+                        </div>
+                        <div class="marker-buttons">
+                            <button id="btn-set-start" class="btn-marker start">
+                                <i class="fa-solid fa-flag"></i> Set Start [A]
+                            </button>
+                            <button id="btn-set-end" class="btn-marker end">
+                                <i class="fa-solid fa-flag-checkered"></i> Set End [B]
+                            </button>
+                            <button id="btn-preview-loop" class="btn-marker preview">
+                                <i class="fa-solid fa-rotate-right"></i> Loop Segment
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Dual Timeline Visualizer -->
+                    <div class="timeline-wrapper">
+                        <div class="timeline-track" id="timeline-track">
+                            <div class="timeline-range" id="timeline-range"></div>
+                        </div>
+                        <div class="timeline-labels">
+                            <span id="timeline-start-label">00:00:00</span>
+                            <span id="timeline-duration-label" class="badge-duration">Selected: 00:00:10</span>
+                            <span id="timeline-end-label">00:00:00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Timestamp Settings & Quality Controls -->
+            <div class="workspace-right">
+                <div class="card settings-card">
+                    <div class="meta-header">
+                        <img id="meta-thumb" src="" alt="Thumbnail" class="meta-thumb">
+                        <div class="meta-info">
+                            <h3 id="meta-title">Video Title</h3>
+                            <p id="meta-uploader" class="meta-uploader"><i class="fa-solid fa-user-circle"></i> Channel</p>
+                        </div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <!-- Timestamp Fine Tuning -->
+                    <div class="control-group">
+                        <label><i class="fa-solid fa-clock"></i> Timestamp Trimming (HH:MM:SS)</label>
+                        <div class="time-inputs-grid">
+                            <div class="time-box">
+                                <span class="time-label">Start Time</span>
+                                <div class="stepper-input">
+                                    <button class="btn-step" data-target="start" data-delta="-5">-5s</button>
+                                    <button class="btn-step" data-target="start" data-delta="-1">-1s</button>
+                                    <input type="text" id="start-time-input" value="00:00:00" placeholder="00:00:00">
+                                    <button class="btn-step" data-target="start" data-delta="1">+1s</button>
+                                    <button class="btn-step" data-target="start" data-delta="5">+5s</button>
+                                </div>
+                            </div>
+                            <div class="time-box">
+                                <span class="time-label">End Time</span>
+                                <div class="stepper-input">
+                                    <button class="btn-step" data-target="end" data-delta="-5">-5s</button>
+                                    <button class="btn-step" data-target="end" data-delta="-1">-1s</button>
+                                    <input type="text" id="end-time-input" value="00:00:10" placeholder="00:00:10">
+                                    <button class="btn-step" data-target="end" data-delta="1">+1s</button>
+                                    <button class="btn-step" data-target="end" data-delta="5">+5s</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Quality & Format Options -->
+                    <div class="control-group">
+                        <label><i class="fa-solid fa-sliders"></i> Quality & Export Settings</label>
+                        <div class="settings-grid">
+                            <div class="field">
+                                <span>Mode</span>
+                                <select id="mode-select">
+                                    <option value="video">Video + Audio</option>
+                                    <option value="audio">Audio Only</option>
+                                </select>
+                            </div>
+                            <div class="field" id="quality-field">
+                                <span>Quality</span>
+                                <select id="quality-select">
+                                    <option value="Best Available">Best Available</option>
+                                </select>
+                            </div>
+                            <div class="field" id="codec-field">
+                                <span>Codec / Compatibility</span>
+                                <select id="codec-select">
+                                    <option value="h264" selected>H.264 / AVC (Premiere Pro Ready)</option>
+                                    <option value="original">AV1 / VP9 (Original YT Codec)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <span>Container Format</span>
+                                <select id="format-select">
+                                    <option value="mp4">MP4 Video</option>
+                                    <option value="mkv">MKV Video</option>
+                                    <option value="webm">WebM Video</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <span>Cut Precision</span>
+                                <select id="cut-mode-select">
+                                    <option value="fast">Fast Stream-Copy (Keyframe)</option>
+                                    <option value="accurate">Frame-Accurate (Re-encode)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Action Button -->
+                    <button id="btn-download-clip" class="btn-download-action">
+                        <i class="fa-solid fa-scissors"></i> Cut & Download Clip (Premiere Ready)
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Real-Time Progress Terminal Modal -->
+        <div id="progress-modal" class="modal hidden">
+            <div class="modal-content card">
+                <div class="modal-header">
+                    <h3><i class="fa-solid fa-gears icon-spin"></i> Processing Clip</h3>
+                    <button id="btn-close-modal" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div class="progress-bar-container">
+                        <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+                    </div>
+                    <div class="progress-stats">
+                        <span id="progress-status">Initializing...</span>
+                        <span id="progress-percent">0%</span>
+                    </div>
+                    <div class="details-row">
+                        <span>Speed: <strong id="progress-speed">--</strong></span>
+                        <span>ETA: <strong id="progress-eta">--</strong></span>
+                    </div>
+
+                    <!-- Terminal Output Console -->
+                    <div class="console-box">
+                        <div class="console-header">
+                            <span><i class="fa-solid fa-terminal"></i> Console Logs</span>
+                            <button id="btn-clear-logs" class="btn-xs">Clear</button>
+                        </div>
+                        <div id="console-logs" class="console-logs">
+                            <p class="log-line text-muted">> Connection initialized. Ready to process...</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer hidden" id="modal-completed-actions">
+                    <a id="btn-save-file" href="#" download class="btn-primary">
+                        <i class="fa-solid fa-download"></i> Save Premiere Pro Ready Clip
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Saved Clips Library Section -->
+        <section class="card library-card">
+            <div class="library-header">
+                <h2><i class="fa-solid fa-folder-open"></i> Downloaded Clips Library</h2>
+                <button id="btn-refresh-library" class="btn-secondary btn-sm">
+                    <i class="fa-solid fa-rotate"></i> Refresh
+                </button>
+            </div>
+            <div id="clips-grid" class="clips-grid">
+                <div class="empty-state">
+                    <i class="fa-solid fa-film"></i>
+                    <p>No downloaded clips yet. Cut your first YouTube segment above!</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Clip Preview Modal -->
+    <div id="preview-modal" class="modal hidden">
+        <div class="modal-content card preview-content">
+            <div class="modal-header">
+                <h3 id="preview-filename">Clip Preview</h3>
+                <button id="btn-close-preview" class="btn-close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <video id="preview-video-player" controls style="width: 100%; border-radius: 8px; max-height: 450px; display: none;"></video>
+                <audio id="preview-audio-player" controls style="width: 100%; margin-top: 20px; display: none;"></audio>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom JavaScript -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
